@@ -88,8 +88,9 @@ pub struct GcsCore {
 
 impl Debug for GcsCore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let endpoint = super::config::redact_endpoint(&self.endpoint);
         f.debug_struct("GcsCore")
-            .field("endpoint", &self.endpoint)
+            .field("endpoint", &endpoint)
             .field("bucket", &self.bucket)
             .field("root", &self.root)
             .finish_non_exhaustive()

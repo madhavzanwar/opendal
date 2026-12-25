@@ -119,12 +119,22 @@ pub struct GcsConfig {
     pub token: Option<String>,
 }
 
+pub(crate) fn redact_endpoint(endpoint: &str) -> String {
+    let trimmed = endpoint.trim_start();
+    let leading = &endpoint[..endpoint.len() - trimmed.len()];
+    format!(
+        "{leading}{}",
+        opendal_core::HttpUri::new(trimmed).redacted_uri()
+    )
+}
+
 impl Debug for GcsConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let endpoint = self.endpoint.as_deref().map(redact_endpoint);
         f.debug_struct("GcsConfig")
             .field("root", &self.root)
             .field("bucket", &self.bucket)
-            .field("endpoint", &self.endpoint)
+            .field("endpoint", &endpoint)
             .field("scope", &self.scope)
             .finish_non_exhaustive()
     }
@@ -300,6 +310,45 @@ mod tests {
             .unwrap();
             let cfg = GcsConfig::from_uri(&uri).unwrap();
             assert_eq!(cfg.bucket, "example-bucket", "{key}");
+        }
+    }
+
+    #[test]
+    fn debug_redacts_endpoint_credentials() {
+        for prefix in ["", " ", "\t"] {
+            let endpoint =
+                format!("{prefix}https://alice:endpoint-secret@example.com?token=query-secret");
+            let builder = GcsBuilder::default()
+                .bucket("example-bucket")
+                .root("/data")
+                .endpoint(&endpoint)
+                .credential("field-credential")
+                .token("field-token".to_string());
+
+            let redacted = redact_endpoint(&endpoint);
+            assert_eq!(
+                redacted,
+                format!("{prefix}https://[REDACTED]@example.com?token=[REDACTED]")
+            );
+
+            for debug in [format!("{builder:?}"), format!("{:?}", builder.config)] {
+                for secret in [
+                    "alice",
+                    "endpoint-secret",
+                    "query-secret",
+                    "field-credential",
+                    "field-token",
+                ] {
+                    assert!(!debug.contains(secret), "{debug}");
+                }
+                assert!(
+                    debug.contains(&format!("endpoint: Some({redacted:?})")),
+                    "{debug}"
+                );
+                assert!(debug.contains("https://[REDACTED]@example.com"), "{debug}");
+                assert!(debug.contains("example-bucket"), "{debug}");
+                assert!(debug.contains("/data"), "{debug}");
+            }
         }
     }
 }
